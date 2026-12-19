@@ -12,7 +12,7 @@ from main import bot
 app = Flask(__name__)
 logger = logging.getLogger(__name__)
 
-ALLOWED_UPDATES = ["message"]
+ALLOWED_UPDATES = ["message", "callback_query"]
 
 
 def authorized_setup_request():
