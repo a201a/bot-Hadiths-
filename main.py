@@ -28,7 +28,7 @@ def get_text_argument(message):
     return parts[1].strip() if len(parts) > 1 else ""
 
 
-def send_long_message(chat_id, text):
+def send_long_message(chat_id, text, reply_markup=None):
     text = str(text or "لم تُعثر على نتائج.")
     while text:
         chunk = text[:TELEGRAM_MESSAGE_LIMIT]
@@ -36,7 +36,8 @@ def send_long_message(chat_id, text):
             split_at = chunk.rfind("\n")
             if split_at > 500:
                 chunk = chunk[:split_at]
-        bot.send_message(chat_id, chunk)
+        is_last_chunk = len(text) <= len(chunk)
+        bot.send_message(chat_id, chunk, reply_markup=reply_markup if is_last_chunk else None)
         text = text[len(chunk):].lstrip("\n")
 
 
@@ -69,19 +70,124 @@ def get_formatted_hadiths(hadiths):
     return "\n\n──────────────\n\n".join(formatted)
 
 
+def main_menu_keyboard():
+    keyboard = telebot.types.InlineKeyboardMarkup(row_width=2)
+    keyboard.row(
+        telebot.types.InlineKeyboardButton("🔎 البحث عن حديث", callback_data="menu:search"),
+        telebot.types.InlineKeyboardButton("📊 درجات الأحاديث", callback_data="menu:degrees"),
+    )
+    keyboard.row(
+        telebot.types.InlineKeyboardButton("📚 معلومات كتاب", callback_data="menu:book"),
+        telebot.types.InlineKeyboardButton("📝 شرح حديث", callback_data="menu:sharh"),
+    )
+    keyboard.row(
+        telebot.types.InlineKeyboardButton("ℹ️ المساعدة", callback_data="menu:help"),
+    )
+    return keyboard
+
+
+def main_menu_text():
+    return (
+        "📚 موسوعة الحديث الشريف\\n"
+        "مرحبًا بك! اختر الخدمة التي تريدها من الأزرار أدناه.\\n\\n"
+        "يمكنك أيضًا استخدام أوامر البوت مباشرة."
+    )
+
+
+def send_menu_prompt(chat_id, title, instructions):
+    bot.send_message(
+        chat_id,
+        f"{title}\\n\\n{instructions}",
+        reply_markup=main_menu_keyboard(),
+    )
+
+
+@bot.callback_query_handler(func=lambda call: (call.data or "").startswith("menu:"))
+def handle_menu_callback(call):
+    chat_id = call.message.chat.id if call.message else call.from_user.id
+    action = (call.data or "").split(":", 1)[1]
+
+    try:
+        bot.answer_callback_query(call.id)
+
+        if action == "home":
+            if call.message:
+                bot.edit_message_text(
+                    main_menu_text(),
+                    chat_id,
+                    call.message.message_id,
+                    reply_markup=main_menu_keyboard(),
+                )
+            else:
+                bot.send_message(chat_id, main_menu_text(), reply_markup=main_menu_keyboard())
+            return
+
+        if action == "search":
+            send_menu_prompt(
+                chat_id,
+                "🔎 البحث عن حديث",
+                "أرسل الأمر بهذا الشكل:\\n/حديث جزء من نص الحديث\\n\\nمثال:\\n/حديث إنما الأعمال بالنيات",
+            )
+            return
+
+        if action == "book":
+            send_menu_prompt(
+                chat_id,
+                "📚 معلومات كتاب",
+                "أرسل معرّف الكتاب بعد الأمر:\\n/الكتاب معرف_الكتاب",
+            )
+            return
+
+        if action == "sharh":
+            send_menu_prompt(
+                chat_id,
+                "📝 شرح حديث",
+                "أرسل معرّف الحديث بعد الأمر:\\n/شرح معرف_الحديث",
+            )
+            return
+
+        if action == "help":
+            help_text = (
+                "📖 أوامر البوت\\n\\n"
+                "/حديث نص البحث — البحث عن حديث\\n"
+                "/درجة — عرض درجات الأحاديث\\n"
+                "/الكتاب المعرّف — معلومات الكتاب\\n"
+                "/شرح المعرّف — شرح الحديث\\n"
+                "/start — عرض القائمة الرئيسية"
+            )
+            bot.send_message(chat_id, help_text, reply_markup=main_menu_keyboard())
+            return
+
+        if action == "degrees":
+            degrees = api_get(API_DEGREE)
+            if not isinstance(degrees, list) or not degrees:
+                bot.send_message(chat_id, "لا تتوفر بيانات درجات الأحاديث حاليًا.", reply_markup=main_menu_keyboard())
+                return
+            formatted = "\\n".join(
+                f"{field(degree, 'key')}: {field(degree, 'value')}"
+                for degree in degrees
+            )
+            send_long_message(chat_id, "📊 درجات الأحاديث\\n\\n" + formatted, reply_markup=main_menu_keyboard())
+            return
+
+        bot.send_message(chat_id, "هذا الخيار غير متاح حاليًا.", reply_markup=main_menu_keyboard())
+
+    except Exception:
+        logger.exception("Inline menu action failed: %s", action)
+        bot.send_message(
+            chat_id,
+            "تعذّر تنفيذ هذا الخيار الآن. حاول مرة أخرى.",
+            reply_markup=main_menu_keyboard(),
+        )
+
+
 @bot.message_handler(commands=["start"])
 def start(message):
-    start_message = (
-        "مرحبًا بك في بوت الحديث الشريف!\n\n"
-        "يمكنك استخدام الأوامر التالية:\n"
-        "/حديث [نص البحث عن حديث]\n"
-        "/درجة [عرض درجات الأحاديث]\n"
-        "/الكتاب [معرّف الكتاب]\n"
-        "/شرح [معرّف الحديث]\n\n"
-        "أرسل الأمر متبوعًا بعبارة البحث أو المعرّف."
+    bot.send_message(
+        message.chat.id,
+        main_menu_text(),
+        reply_markup=main_menu_keyboard(),
     )
-    bot.send_message(message.chat.id, start_message)
-
 
 @bot.message_handler(func=lambda message: (message.text or "").strip() == "مسح")
 def handle_delete_message(message):
