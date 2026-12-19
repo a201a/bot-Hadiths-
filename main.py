@@ -82,14 +82,15 @@ def main_menu_keyboard():
     )
     keyboard.row(
         telebot.types.InlineKeyboardButton("ℹ️ المساعدة", callback_data="menu:help"),
+        telebot.types.InlineKeyboardButton("🏠 القائمة الرئيسية", callback_data="menu:home"),
     )
     return keyboard
 
 
 def main_menu_text():
     return (
-        "📚 موسوعة الحديث الشريف\\n"
-        "مرحبًا بك! اختر الخدمة التي تريدها من الأزرار أدناه.\\n\\n"
+        "📚 موسوعة الحديث الشريف\n"
+        "مرحبًا بك! اختر الخدمة التي تريدها من الأزرار أدناه.\n\n"
         "يمكنك أيضًا استخدام أوامر البوت مباشرة."
     )
 
@@ -97,7 +98,7 @@ def main_menu_text():
 def send_menu_prompt(chat_id, title, instructions):
     bot.send_message(
         chat_id,
-        f"{title}\\n\\n{instructions}",
+        f"{title}\n\n{instructions}",
         reply_markup=main_menu_keyboard(),
     )
 
@@ -126,7 +127,7 @@ def handle_menu_callback(call):
             send_menu_prompt(
                 chat_id,
                 "🔎 البحث عن حديث",
-                "أرسل الأمر بهذا الشكل:\\n/حديث جزء من نص الحديث\\n\\nمثال:\\n/حديث إنما الأعمال بالنيات",
+                "أرسل الأمر بهذا الشكل:\n/حديث جزء من نص الحديث\n\nمثال:\n/حديث إنما الأعمال بالنيات",
             )
             return
 
@@ -134,7 +135,7 @@ def handle_menu_callback(call):
             send_menu_prompt(
                 chat_id,
                 "📚 معلومات كتاب",
-                "أرسل معرّف الكتاب بعد الأمر:\\n/الكتاب معرف_الكتاب",
+                "أرسل معرّف الكتاب بعد الأمر:\n/الكتاب معرف_الكتاب",
             )
             return
 
@@ -142,17 +143,17 @@ def handle_menu_callback(call):
             send_menu_prompt(
                 chat_id,
                 "📝 شرح حديث",
-                "أرسل معرّف الحديث بعد الأمر:\\n/شرح معرف_الحديث",
+                "أرسل معرّف الحديث بعد الأمر:\n/شرح معرف_الحديث",
             )
             return
 
         if action == "help":
             help_text = (
-                "📖 أوامر البوت\\n\\n"
-                "/حديث نص البحث — البحث عن حديث\\n"
-                "/درجة — عرض درجات الأحاديث\\n"
-                "/الكتاب المعرّف — معلومات الكتاب\\n"
-                "/شرح المعرّف — شرح الحديث\\n"
+                "📖 أوامر البوت\n\n"
+                "/حديث نص البحث — البحث عن حديث\n"
+                "/درجة — عرض درجات الأحاديث\n"
+                "/الكتاب المعرّف — معلومات الكتاب\n"
+                "/شرح المعرّف — شرح الحديث\n"
                 "/start — عرض القائمة الرئيسية"
             )
             bot.send_message(chat_id, help_text, reply_markup=main_menu_keyboard())
@@ -163,11 +164,11 @@ def handle_menu_callback(call):
             if not isinstance(degrees, list) or not degrees:
                 bot.send_message(chat_id, "لا تتوفر بيانات درجات الأحاديث حاليًا.", reply_markup=main_menu_keyboard())
                 return
-            formatted = "\\n".join(
+            formatted = "\n".join(
                 f"{field(degree, 'key')}: {field(degree, 'value')}"
                 for degree in degrees
             )
-            send_long_message(chat_id, "📊 درجات الأحاديث\\n\\n" + formatted, reply_markup=main_menu_keyboard())
+            send_long_message(chat_id, "📊 درجات الأحاديث\n\n" + formatted, reply_markup=main_menu_keyboard())
             return
 
         bot.send_message(chat_id, "هذا الخيار غير متاح حاليًا.", reply_markup=main_menu_keyboard())
