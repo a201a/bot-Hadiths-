@@ -99,8 +99,92 @@ def send_menu_prompt(chat_id, title, instructions):
     bot.send_message(
         chat_id,
         f"{title}\n\n{instructions}",
-        reply_markup=main_menu_keyboard(),
+        reply_markup=telebot.types.ForceReply(selective=True),
     )
+
+
+@bot.message_handler(func=lambda message: bool(
+    message.reply_to_message
+    and (message.reply_to_message.text or "").startswith(
+        ("🔎 البحث عن حديث", "📚 معلومات كتاب", "📝 شرح حديث")
+    )
+))
+def handle_menu_reply(message):
+    prompt = message.reply_to_message.text or ""
+    user_input = (message.text or "").strip()
+    chat_id = message.chat.id
+
+    if not user_input:
+        bot.reply_to(message, "أرسل نصًا أو معرّفًا صحيحًا.")
+        return
+
+    try:
+        if prompt.startswith("🔎 البحث عن حديث"):
+            search_term = user_input
+            if search_term.startswith("/حديث"):
+                search_term = search_term.partition(" ")[2].strip()
+            if not search_term:
+                bot.reply_to(message, "اكتب عبارة البحث بعد زر البحث.")
+                return
+            hadiths = api_get(API_HADITH, params={"value": search_term})
+            send_long_message(
+                chat_id,
+                get_formatted_hadiths(hadiths),
+                reply_markup=main_menu_keyboard(),
+            )
+            return
+
+        if prompt.startswith("📚 معلومات كتاب"):
+            book_id = user_input
+            if book_id.startswith("/الكتاب"):
+                book_id = book_id.partition(" ")[2].strip()
+            if not book_id:
+                bot.reply_to(message, "اكتب معرّف الكتاب.")
+                return
+            book = api_get(f"{API_BOOK}/{quote(book_id, safe='')}")
+            if not isinstance(book, dict):
+                bot.send_message(chat_id, "لم يُعثر على معلومات هذا الكتاب.", reply_markup=main_menu_keyboard())
+                return
+            formatted = (
+                f"اسم الكتاب: {field(book, 'name')}\n"
+                f"المؤلف: {field(book, 'author')}\n"
+                f"المحقق: {field(book, 'reviewer')}\n"
+                f"الناشر: {field(book, 'publisher')}\n"
+                f"الطبعة: {field(book, 'edition')}\n"
+                f"سنة الطبعة: {field(book, 'editionYear')}"
+            )
+            send_long_message(chat_id, formatted, reply_markup=main_menu_keyboard())
+            return
+
+        if prompt.startswith("📝 شرح حديث"):
+            hadith_id = user_input
+            if hadith_id.startswith("/شرح"):
+                hadith_id = hadith_id.partition(" ")[2].strip()
+            if not hadith_id:
+                bot.reply_to(message, "اكتب معرّف الحديث.")
+                return
+            hadith = api_get(f"{API_SHARH}/{quote(hadith_id, safe='')}")
+            if not isinstance(hadith, dict):
+                bot.send_message(chat_id, "لم يُعثر على شرح لهذا الحديث.", reply_markup=main_menu_keyboard())
+                return
+            sharh_metadata = field(hadith, "sharhMetadata", {})
+            formatted = (
+                f"الحديث: {field(hadith, 'hadith')}\n"
+                f"الراوي: {field(hadith, 'rawi')}\n"
+                f"المحدث: {field(hadith, 'mohdith')}\n"
+                f"الكتاب: {field(hadith, 'book')}\n"
+                f"الصفحة/الرقم: {field(hadith, 'numberOrPage')}\n"
+                f"التصنيف: {field(hadith, 'grade')}\n\n"
+                f"شرح الحديث: {field(sharh_metadata, 'sharh')}"
+            )
+            send_long_message(chat_id, formatted, reply_markup=main_menu_keyboard())
+
+    except requests.RequestException:
+        logger.exception("Menu reply API request failed")
+        bot.send_message(chat_id, "تعذّر الاتصال بخدمة الأحاديث. حاول لاحقًا.", reply_markup=main_menu_keyboard())
+    except Exception:
+        logger.exception("Menu reply processing failed")
+        bot.send_message(chat_id, "حدث خطأ أثناء تنفيذ الطلب.", reply_markup=main_menu_keyboard())
 
 
 @bot.callback_query_handler(func=lambda call: (call.data or "").startswith("menu:"))
