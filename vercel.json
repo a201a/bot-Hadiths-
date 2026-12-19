@@ -3,9 +3,6 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 30
-    },
-    "api/health.py": {
-      "maxDuration": 5
     }
   }
 }
