@@ -329,7 +329,9 @@ def send_search_results(chat_id, payload, query, options, page, kind):
         f"🔎 عبارة البحث: {query.replace(chr(10), ' ')[:300]}\n"
         f"⚙️ المعايير: {options_to_text(options)}\n"
         f"🔧 نوع البحث: {kind}\n"
-        f"الصفحة: {metadata.get('page', page)} | عدد النتائج: {metadata.get('length', 'غير محدد')}\n\n"
+        f"الصفحة: {metadata.get('page', page)} | عدد النتائج: {metadata.get('length', 'غير محدد')}\n"
+        f"متخصص: {'نعم' if metadata.get('specialist') else 'لا/غير محدد'} | مخزّن مؤقتًا: {'نعم' if metadata.get('isCached') else 'لا/غير محدد'}\n"
+        f"أحاديث غير المتخصصين: {metadata.get('numberOfNonSpecialist', '—')} | أحاديث المتخصصين: {metadata.get('numberOfSpecialist', '—')}\n\n"
     )
 
     # Send every result returned by the API, split into Telegram-safe messages.
