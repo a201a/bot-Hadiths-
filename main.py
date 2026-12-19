@@ -318,44 +318,67 @@ def send_search_results(chat_id, payload, query, options, page, kind):
         )
         return
 
-    heading = (
-        f"🔎 نتائج البحث\n"
-        f"🔎 عبارة البحث: {query.replace(chr(10), ' ')}\n"
-        f"⚙️ المعايير: {options_to_text(options)}\n"
-        f"🔧 نوع البحث: {kind}\n"
-        f"الصفحة: {metadata.get('page', page)} | عدد النتائج: {metadata.get('length', 'غير محدد')}\n\n"
-    )
-    blocks = [format_hadith(item, index=i + 1) for i, item in enumerate(data[:5])]
-    text = heading + "\n\n──────────────\n\n".join(blocks)
-
-    keyboard = telebot.types.InlineKeyboardMarkup(row_width=2)
-    for i, item in enumerate(data[:5], start=1):
-        if not isinstance(item, dict):
-            continue
-        hadith_id = item.get("hadithId") or item.get("id")
-        sharh_meta = item.get("sharhMetadata") if isinstance(item.get("sharhMetadata"), dict) else {}
-        sharh_id = sharh_meta.get("id")
-        target_id = hadith_id or sharh_id
-        if target_id:
-            callback = f"detail:{target_id}" if hadith_id else f"sharh:{sharh_id}"
-            keyboard.add(telebot.types.InlineKeyboardButton(f"فتح النتيجة {i}", callback_data=callback))
-
     try:
         total = int(metadata.get("length", 0))
     except (TypeError, ValueError):
         total = 0
     page_size = PAGE_SIZE_API if kind == "basic" else PAGE_SIZE_SITE
     has_next = len(data) >= page_size or (total and page * page_size < total)
-    nav = []
-    if page > 1:
-        nav.append(telebot.types.InlineKeyboardButton("⬅️ السابقة", callback_data=f"page:{page - 1}"))
-    if has_next:
-        nav.append(telebot.types.InlineKeyboardButton("التالية ➡️", callback_data=f"page:{page + 1}"))
-    if nav:
-        keyboard.row(*nav)
-    keyboard.add(telebot.types.InlineKeyboardButton("🏠 القائمة الرئيسية", callback_data="menu:home"))
-    send_long_message(chat_id, text, reply_markup=keyboard)
+    heading = (
+        f"🔎 نتائج البحث\n"
+        f"🔎 عبارة البحث: {query.replace(chr(10), ' ')[:300]}\n"
+        f"⚙️ المعايير: {options_to_text(options)}\n"
+        f"🔧 نوع البحث: {kind}\n"
+        f"الصفحة: {metadata.get('page', page)} | عدد النتائج: {metadata.get('length', 'غير محدد')}\n\n"
+    )
 
+    # Send every result returned by the API, split into Telegram-safe messages.
+    chunks = []
+    current_text = heading
+    current_items = []
+    max_chunk_length = TELEGRAM_MESSAGE_LIMIT - 250
+
+    for index, item in enumerate(data, start=1):
+        block = format_hadith(item, index=index)
+        addition = block if not current_items else "\n\n──────────────\n\n" + block
+        if current_items and len(current_text) + len(addition) > max_chunk_length:
+            chunks.append((current_text, current_items))
+            current_text = heading
+            current_items = []
+            addition = block
+        current_text += addition
+        current_items.append(item)
+
+    if current_items:
+        chunks.append((current_text, current_items))
+
+    for chunk_index, (chunk_text, chunk_items) in enumerate(chunks):
+        keyboard = telebot.types.InlineKeyboardMarkup(row_width=2)
+        first_index = sum(len(items) for _, items in chunks[:chunk_index])
+        for offset, item in enumerate(chunk_items, start=1):
+            if not isinstance(item, dict):
+                continue
+            hadith_id = item.get("hadithId") or item.get("id")
+            sharh_meta = item.get("sharhMetadata") if isinstance(item.get("sharhMetadata"), dict) else {}
+            sharh_id = sharh_meta.get("id")
+            target_id = hadith_id or sharh_id
+            if target_id:
+                callback = f"detail:{target_id}" if hadith_id else f"sharh:{sharh_id}"
+                keyboard.add(telebot.types.InlineKeyboardButton(
+                    f"فتح النتيجة {first_index + offset}",
+                    callback_data=callback,
+                ))
+
+        if chunk_index == len(chunks) - 1:
+            nav = []
+            if page > 1:
+                nav.append(telebot.types.InlineKeyboardButton("⬅️ الصفحة السابقة", callback_data=f"page:{page - 1}"))
+            if has_next:
+                nav.append(telebot.types.InlineKeyboardButton("الصفحة التالية ➡️", callback_data=f"page:{page + 1}"))
+            if nav:
+                keyboard.row(*nav)
+        keyboard.add(telebot.types.InlineKeyboardButton("🏠 القائمة الرئيسية", callback_data="menu:home"))
+        send_long_message(chat_id, chunk_text, reply_markup=keyboard)
 
 def run_search(chat_id, query, options, kind="site", page=None):
     if not query:
