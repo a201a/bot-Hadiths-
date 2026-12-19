@@ -14,6 +14,8 @@ ALLOWED_UPDATES = ["message"]
 
 
 @app.route("/", methods=["GET", "POST"])
+@app.route("/api", methods=["GET", "POST"])
+@app.route("/api/", methods=["GET", "POST"])
 def telegram_webhook():
     webhook_secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
     if not webhook_secret:
@@ -71,10 +73,14 @@ def telegram_webhook():
 
     try:
         update = telebot.types.Update.de_json(payload)
-        # main.py creates TeleBot(threaded=False), so handlers finish before
-        # this function returns HTTP 200 to Telegram.
         bot.process_new_updates([update])
         return jsonify({"ok": True})
     except Exception:
         logger.exception("Failed to process Telegram update")
         return jsonify({"ok": False, "error": "Update processing failed"}), 500
+
+
+@app.route("/health", methods=["GET"])
+@app.route("/api/health", methods=["GET"])
+def health():
+    return jsonify({"ok": True, "service": "bot-hadiths"}), 200
