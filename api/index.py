@@ -1,6 +1,8 @@
+import hashlib
 import hmac
 import logging
 import os
+import time
 
 import telebot
 from flask import Flask, jsonify, request
@@ -13,6 +15,31 @@ logger = logging.getLogger(__name__)
 ALLOWED_UPDATES = ["message"]
 
 
+def authorized_setup_request():
+    setup_secret = os.getenv("WEBHOOK_SETUP_SECRET", "").strip()
+    if not setup_secret:
+        return False
+
+    supplied_secret = request.headers.get("X-Setup-Secret", "")
+    if supplied_secret and hmac.compare_digest(supplied_secret, setup_secret):
+        return True
+
+    # Short-lived signed URL fallback for environments that cannot send custom headers.
+    timestamp = request.args.get("ts", "")
+    signature = request.args.get("sig", "")
+    if not timestamp.isdigit() or not signature:
+        return False
+    if abs(int(time.time()) - int(timestamp)) > 180:
+        return False
+
+    expected = hmac.new(
+        setup_secret.encode("utf-8"),
+        timestamp.encode("ascii"),
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(signature, expected)
+
+
 @app.route("/", methods=["GET", "POST"])
 @app.route("/api", methods=["GET", "POST"])
 @app.route("/api/", methods=["GET", "POST"])
@@ -22,9 +49,7 @@ def telegram_webhook():
         return jsonify({"ok": False, "error": "TELEGRAM_WEBHOOK_SECRET is not configured"}), 503
 
     if request.method == "GET":
-        setup_secret = os.getenv("WEBHOOK_SETUP_SECRET", "").strip()
-        supplied_secret = request.headers.get("X-Setup-Secret", "")
-        if not setup_secret or not hmac.compare_digest(supplied_secret, setup_secret):
+        if not authorized_setup_request():
             return jsonify({"ok": False, "error": "Not found"}), 404
 
         public_url = os.getenv("WEBHOOK_URL", "").strip().rstrip("/")
@@ -83,4 +108,17 @@ def telegram_webhook():
 @app.route("/health", methods=["GET"])
 @app.route("/api/health", methods=["GET"])
 def health():
-    return jsonify({"ok": True, "service": "bot-hadiths"}), 200
+    try:
+        bot_info = bot.get_me()
+        return jsonify({
+            "ok": True,
+            "service": "bot-hadiths",
+            "telegram_connected": bool(bot_info),
+        }), 200
+    except Exception:
+        logger.exception("Telegram bot token health check failed")
+        return jsonify({
+            "ok": False,
+            "service": "bot-hadiths",
+            "telegram_connected": False,
+        }), 503
