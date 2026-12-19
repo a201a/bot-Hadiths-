@@ -2,13 +2,15 @@ import hmac
 import logging
 import os
 
-from flask import Flask, jsonify, request
 import telebot
+from flask import Flask, jsonify, request
 
 from main import bot
 
 app = Flask(__name__)
 logger = logging.getLogger(__name__)
+
+ALLOWED_UPDATES = ["message"]
 
 
 @app.route("/", methods=["GET", "POST"])
@@ -18,28 +20,45 @@ def telegram_webhook():
         return jsonify({"ok": False, "error": "TELEGRAM_WEBHOOK_SECRET is not configured"}), 503
 
     if request.method == "GET":
-        # Configure the webhook once after deployment by sending the setup header.
         setup_secret = os.getenv("WEBHOOK_SETUP_SECRET", "").strip()
         supplied_secret = request.headers.get("X-Setup-Secret", "")
         if not setup_secret or not hmac.compare_digest(supplied_secret, setup_secret):
             return jsonify({"ok": False, "error": "Not found"}), 404
 
-        bot_token = os.getenv("BOT_TOKEN", "").strip()
-        if not bot_token:
-            return jsonify({"ok": False, "error": "BOT_TOKEN is not configured"}), 503
-
-        public_url = os.getenv("WEBHOOK_URL", "").strip()
-        if not public_url:
-            vercel_url = os.getenv("VERCEL_URL", "").strip()
-            if not vercel_url:
-                return jsonify({"ok": False, "error": "Set WEBHOOK_URL or VERCEL_URL"}), 503
-            public_url = f"https://{vercel_url}/api"
+        public_url = os.getenv("WEBHOOK_URL", "").strip().rstrip("/")
+        if not public_url.startswith("https://") or not public_url.endswith("/api"):
+            return jsonify({
+                "ok": False,
+                "error": "WEBHOOK_URL must be the stable HTTPS production URL ending in /api"
+            }), 503
 
         try:
-            result = bot.set_webhook(url=public_url, secret_token=webhook_secret)
-            return jsonify({"ok": bool(result), "webhook_url": public_url}), (200 if result else 502)
+            result = bot.set_webhook(
+                url=public_url,
+                secret_token=webhook_secret,
+                allowed_updates=ALLOWED_UPDATES,
+                max_connections=10,
+            )
+            if not result:
+                return jsonify({"ok": False, "error": "Telegram rejected webhook registration"}), 502
+
+            info = bot.get_webhook_info()
+            actual_url = getattr(info, "url", None)
+            if isinstance(info, dict):
+                actual_url = info.get("url")
+
+            if actual_url != public_url:
+                logger.error("Telegram webhook URL verification failed")
+                return jsonify({"ok": False, "error": "Webhook URL verification failed"}), 502
+
+            return jsonify({
+                "ok": True,
+                "webhook_url": public_url,
+                "allowed_updates": ALLOWED_UPDATES,
+                "verified": True,
+            }), 200
         except Exception:
-            logger.exception("Failed to register Telegram webhook")
+            logger.exception("Failed to register or verify Telegram webhook")
             return jsonify({"ok": False, "error": "Could not register webhook"}), 502
 
     supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
@@ -52,6 +71,8 @@ def telegram_webhook():
 
     try:
         update = telebot.types.Update.de_json(payload)
+        # main.py creates TeleBot(threaded=False), so handlers finish before
+        # this function returns HTTP 200 to Telegram.
         bot.process_new_updates([update])
         return jsonify({"ok": True})
     except Exception:
